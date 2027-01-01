@@ -116,14 +116,32 @@ MVP에서는 분석 요청에 연결된 이미지와 OCR 결과를 저장하는 
 
 <code>daily_records</code>는 <code>UNIQUE(user_id, record_date)</code>로 날짜별 중복 생성을 방지합니다.
 
-### 5.5 커뮤니티 도메인
+### 5.5 피부 고민 및 커뮤니티 도메인
+
+개인 피부 고민 기록과 커뮤니티 공개 게시글은 별도 테이블로 관리합니다. 개인 기록을 저장했다고 자동으로 공개되지 않으며, 사용자가 커뮤니티 게시를 명시적으로 선택한 경우에만 `posts`에 공개 게시글을 생성합니다. 두 데이터는 기본적으로 직접 연결하지 않아 개인 기록의 비공개 경계를 명확히 합니다.
 
 | 테이블 | 주요 컬럼 및 역할 |
 | --- | --- |
-| posts | id, user\_id, title, content, category, status, created\_at |
-| comments | id, post\_id, user\_id, parent\_id, content, created\_at. parent\_id로 대댓글 표현 |
-| post\_likes | id, post\_id, user\_id, created\_at. 게시글·사용자 조합 UNIQUE |
-| reports | id, user\_id, post\_id, reason, status, created\_at |
+| skin\_concern\_records | id, user\_id, title, content, concern\_type, body\_area, severity, memo, recorded\_at, created\_at, updated\_at. 사용자 본인의 피부 고민 기록 |
+| skin\_concern\_images | id, record\_id, image\_url, display\_order, created\_at. 개인 피부 고민 기록 사진 |
+| posts | id, user\_id, title, content, category, status, created\_at, updated\_at. 커뮤니티 공개 게시글 |
+| post\_images | id, post\_id, image\_url, display\_order, created\_at. 공개 게시글 첨부 사진 |
+| comments | id, post\_id, user\_id, parent\_id, content, status, created\_at, updated\_at. parent\_id로 대댓글 표현 |
+| post\_likes | id, post\_id, user\_id, created\_at. 게시글 공감, 게시글·사용자 조합 UNIQUE |
+| comment\_likes | id, comment\_id, user\_id, created\_at. 댓글 도움 표시, 댓글·사용자 조합 UNIQUE |
+| reports | id, reporter\_user\_id, post\_id(NULL 가능), comment\_id(NULL 가능), reason, detail, status, handled\_by(NULL 가능), created\_at, processed\_at. 게시글 또는 댓글 신고 |
+| blocks | id, blocker\_user\_id, blocked\_user\_id, created\_at. 사용자 차단, 차단자·차단 대상 조합 UNIQUE |
+
+#### 커뮤니티 데이터 설계 원칙
+
+- `skin_concern_records`는 기본적으로 작성자 본인만 조회·수정·삭제할 수 있습니다. 공개 여부를 게시글 테이블의 단순 플래그로 처리하지 않습니다.
+- 커뮤니티 공개를 선택하면 사용자가 공개할 내용을 확인한 후 별도의 `posts` 레코드로 생성합니다. 개인 기록의 메모나 사진이 동의 없이 복사·공개되지 않도록 공개 항목을 명시적으로 선택합니다.
+- `skin_concern_images`와 `post_images`를 분리해 개인 사진과 공개 첨부 사진의 접근 권한을 분리합니다. 실제 파일은 S3에 저장하고 DB에는 객체 경로를 저장합니다.
+- `comments.parent_id`는 같은 게시글에 속한 댓글만 부모로 지정할 수 있도록 서비스 계층에서 검증합니다. MVP에서는 댓글 1단계 + 대댓글 1단계로 제한하는 것을 권장합니다.
+- `reports`는 게시글 또는 댓글 중 정확히 하나만 신고 대상으로 지정합니다. DB CHECK 제약조건으로 두 대상 컬럼 중 하나만 NOT NULL이 되도록 합니다.
+- `blocks`는 자기 자신을 차단하지 못하도록 하고, 차단 관계는 피드·댓글 조회 및 상호작용 정책에 반영합니다.
+- 삭제·숨김 처리는 신고 대응을 고려해 상태값을 활용하는 소프트 삭제를 우선 검토합니다. 실제 보존 기간과 운영 정책은 서비스 출시 전 확정합니다.
+- 댓글의 “도움이 돼요”는 `comment_likes`로 관리하며, 게시글 공감과 별도로 집계합니다.
 
 ### 5.6 마켓 도메인
 
@@ -246,25 +264,58 @@ erDiagram
         integer amount_ml
         timestamptz consumed_at
     }
+    skin_concern_records {
+        bigint id PK
+        bigint user_id FK
+        varchar concern_type
+        smallint severity
+        timestamptz recorded_at
+    }
+    skin_concern_images {
+        bigint id PK
+        bigint record_id FK
+        text image_url
+    }
     posts {
         bigint id PK
         bigint user_id FK
+        varchar title
+        varchar category
+        varchar status
+    }
+    post_images {
+        bigint id PK
+        bigint post_id FK
+        text image_url
     }
     comments {
         bigint id PK
         bigint post_id FK
         bigint user_id FK
         bigint parent_id FK
+        varchar status
     }
     post_likes {
         bigint id PK
         bigint post_id FK
         bigint user_id FK
     }
+    comment_likes {
+        bigint id PK
+        bigint comment_id FK
+        bigint user_id FK
+    }
     reports {
         bigint id PK
+        bigint reporter_user_id FK
         bigint post_id FK
-        bigint user_id FK
+        bigint comment_id FK
+        varchar status
+    }
+    blocks {
+        bigint id PK
+        bigint blocker_user_id FK
+        bigint blocked_user_id FK
     }
     market_products {
         bigint id PK
@@ -313,10 +364,17 @@ erDiagram
     daily_records ||--o| skin_condition_records : tracks
     daily_records ||--o{ water_intake_records : logs
 
+    users ||--o{ skin_concern_records : records
+    skin_concern_records ||--o{ skin_concern_images : attaches
+    posts ||--o{ post_images : attaches
     posts ||--o{ comments : has
     comments o|--o{ comments : parent_reply
     posts ||--o{ post_likes : receives
+    comments ||--o{ comment_likes : receives
     posts ||--o{ reports : reported
+    comments ||--o{ reports : reported
+    users ||--o{ blocks : blocks
+    users ||--o{ blocks : is_blocked
 
     market_products ||--o{ product_prices : has_price_history
     market_products ||--o{ purchase_links : has_links
@@ -419,6 +477,11 @@ erDiagram
 - skin\_condition\_records.daily\_record\_id UNIQUE
 - 각 제품 후기 평점은 1\~5
 - post\_likes(post\_id, user\_id) UNIQUE
+- comment\_likes(comment\_id, user\_id) UNIQUE
+- blocks(blocker\_user\_id, blocked\_user\_id) UNIQUE, blocker\_user\_id <> blocked\_user\_id
+- reports는 post\_id와 comment\_id 중 정확히 하나만 NOT NULL
+- skin\_concern\_records.severity는 정의된 범위(예: 1~5)만 허용
+- comments.parent\_id가 지정되면 부모 댓글과 자식 댓글의 post\_id가 같아야 함(서비스 계층 검증)
 
 ### 인덱스 제안
 
@@ -430,7 +493,13 @@ erDiagram
 - water\_intake\_records(daily\_record\_id, consumed\_at)
 - skincare\_usage\_records(daily\_record\_id)
 - product\_reviews(product\_id, created\_at)
-- posts(created\_at)
+- posts(status, created\_at)
+- posts(category, status, created\_at)
 - comments(post\_id, created\_at)
+- comments(parent\_id, created\_at)
+- skin\_concern\_records(user\_id, recorded\_at)
+- post\_likes(post\_id), comment\_likes(comment\_id)
+- reports(status, created\_at)
+- blocks(blocker\_user\_id), blocks(blocked\_user\_id)
 
 PostgreSQL 기본 B-tree 인덱스를 우선 사용하고, 음식명 부분 검색이 필요해지면 pg\_trgm 도입을 검토합니다.
