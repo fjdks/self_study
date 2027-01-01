@@ -70,9 +70,46 @@
 | GET | /calendar/statistics/weekly | 주간 통계 |
 | GET | /calendar/statistics/monthly | 월간 통계 |
 
-### 커뮤니티 및 마켓
+### 피부 고민 개인 기록
 
-- 커뮤니티: 게시글 CRUD, 댓글·대댓글, 좋아요, 신고 API
+| Method | Endpoint | 설명 |
+| --- | --- | --- |
+| POST | /skin-concerns | 개인 피부 고민 기록 생성 |
+| GET | /skin-concerns | 내 피부 고민 기록 목록 |
+| GET | /skin-concerns/{recordId} | 내 피부 고민 기록 상세 |
+| PATCH | /skin-concerns/{recordId} | 내 피부 고민 기록 수정 |
+| DELETE | /skin-concerns/{recordId} | 내 피부 고민 기록 삭제 |
+
+개인 기록은 작성자 본인만 접근할 수 있습니다. 이미지 업로드는 S3 및 Presigned URL 방식을 재사용하는 방향으로 검토합니다. 커뮤니티 공개 게시글은 개인 기록과 별도 리소스로 생성하며, 공개할 내용과 사진을 사용자가 확인·선택해야 합니다.
+
+### 커뮤니티
+
+| Method | Endpoint | 설명 |
+| --- | --- | --- |
+| GET | /community/posts | 공개 게시글 목록·카테고리 필터·정렬·페이지네이션 |
+| POST | /community/posts | 커뮤니티 게시글 작성 |
+| GET | /community/posts/{postId} | 게시글 상세 조회 |
+| PATCH | /community/posts/{postId} | 본인 게시글 수정 |
+| DELETE | /community/posts/{postId} | 본인 게시글 삭제 |
+| POST | /community/posts/{postId}/likes | 게시글 공감 |
+| DELETE | /community/posts/{postId}/likes | 게시글 공감 취소 |
+| GET | /community/posts/{postId}/comments | 댓글 및 대댓글 목록 |
+| POST | /community/posts/{postId}/comments | 댓글 작성. 대댓글은 parentCommentId 선택 전달 |
+| PATCH | /community/comments/{commentId} | 본인 댓글 수정 |
+| DELETE | /community/comments/{commentId} | 본인 댓글 삭제 |
+| POST | /community/comments/{commentId}/likes | 댓글 “도움이 돼요” 등록 |
+| DELETE | /community/comments/{commentId}/likes | 댓글 “도움이 돼요” 취소 |
+| POST | /community/reports | 게시글 또는 댓글 신고 |
+| GET | /users/me/community/posts | 내가 작성한 커뮤니티 게시글 |
+| GET | /users/me/community/comments | 내가 작성한 댓글 |
+| POST | /users/me/blocks/{targetUserId} | 사용자 차단 |
+| DELETE | /users/me/blocks/{targetUserId} | 사용자 차단 해제 |
+| GET | /users/me/blocks | 내가 차단한 사용자 목록 |
+
+신고 요청은 `targetType(POST / COMMENT)`, `targetId`, `reason`, 선택적 `detail`을 받습니다. 서버는 대상 리소스 존재 여부와 신고 권한을 검증합니다. 차단된 사용자의 게시글·댓글 노출 및 상호작용 정책은 조회 서비스에서 일관되게 적용합니다.
+
+### 마켓
+
 - 마켓: 상품 목록·상세, 가격 이력, 구매 링크 API
 
 ### 12.5 API 설계 제안
